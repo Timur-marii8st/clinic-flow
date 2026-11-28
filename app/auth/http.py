@@ -108,6 +108,10 @@ def policy(method,path,principal):
         return allowed(QUEUE,path.split('/')[3])
     if method=='POST' and re.fullmatch(r'/api/staff/[A-Za-z0-9_-]{1,16}/tickets/[0-9]+/route/advance',path):
         return allowed(QUEUE,path.split('/')[3])
+    if method=='GET' and re.fullmatch(r'/api/staff/[A-Za-z0-9_-]{1,16}/schedule',path):
+        return allowed(QUEUE,path.split('/')[3])
+    if method=='POST' and re.fullmatch(r'/api/staff/[A-Za-z0-9_-]{1,16}/schedule',path):
+        return allowed({'admin'})
     if method=='POST' and path=='/api/staff/rooms':
         return allowed({'admin'})
     if method=='POST' and path=='/api/devices/heartbeat':
