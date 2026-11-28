@@ -2,7 +2,7 @@
 const app = document.getElementById('app');
 const mode = location.pathname;
 let deviceState='starting', deviceLast=0, deviceAudio=false;
-window.cfTelemetry=()=>({page:['/board','/kiosk'].includes(mode)?mode.slice(1):'unknown',state:deviceState,age_seconds:deviceLast?Math.min(86400,Math.max(0,Math.floor((performance.now()-deviceLast)/1000))):null,audio_ready:deviceAudio,client_version:'0.7.0'});
+window.cfTelemetry=()=>({page:['/board','/kiosk'].includes(mode)?mode.slice(1):'unknown',state:deviceState,age_seconds:deviceLast?Math.min(86400,Math.max(0,Math.floor((performance.now()-deviceLast)/1000))):null,audio_ready:deviceAudio,client_version:'0.8.0'});
 function deviceFresh(){deviceLast=performance.now();deviceState='ready';}
 function deviceStale(){deviceState='stale';}
 if(new URLSearchParams(location.search).get('device')==='1'&&['/board','/kiosk'].includes(mode))document.body.classList.add('device-view');
@@ -116,20 +116,23 @@ async function staff() {
   const rooms = await api('/api/rooms'), select = roomSelect(rooms), panel = node('section',undefined,'panel'), bar = node('div',undefined,'row'), msg = notice(), rows = node('div'), absent = node('div'), sync = node('p','Подключение…','muted');
   let busy = false, seq = 0, connected = false;
   const call = button('Вызвать следующего',() => mutate(`/api/staff/${select.value}/call-next`,{})); call.disabled = true;
+  const scheduleInfo=node('p','Расписание загружается…','muted');
   const routePanel=node('section',undefined,'panel');routePanel.hidden=true;
-  bar.append(select,call,link('/analytics','Аналитика')); panel.append(bar,sync,rows,absent,msg); app.append(panel,routePanel);
+  bar.append(select,call,link('/analytics','Аналитика')); panel.append(bar,sync,scheduleInfo,rows,absent,msg); app.append(panel,routePanel);
   async function refresh() {
     if (busy) return;
     const s = ++seq, room = select.value;
     try {
-      const [list, missed] = await Promise.all([api(`/api/staff/${room}`),api(`/api/staff/${room}/no-shows`)]);
+      const [list, missed, calendar] = await Promise.all([api(`/api/staff/${room}`),api(`/api/staff/${room}/no-shows`),api(`/api/staff/${room}/schedule`)]);
       if (s !== seq || room !== select.value) return;
       connected = true; sync.textContent = 'Связь с сервером · ' + new Date().toLocaleTimeString('ru-RU'); sync.className = 'muted';
-      call.disabled = !list.some(t => t.eligible) || list.some(t => ['called','serving'].includes(t.status)); rows.replaceChildren(); absent.replaceChildren();
+      scheduleInfo.textContent=calendar.state==='unconfigured'?'Расписание не настроено (демо)':calendar.can_start?'Кабинет открыт до '+new Date(calendar.closes_at).toLocaleString('ru-RU'):calendar.next_open_at?'Кабинет закрыт · откроется '+new Date(calendar.next_open_at).toLocaleString('ru-RU'):'Нет известного времени открытия · уточните расписание';
+      scheduleInfo.className=calendar.can_start?'muted':'stale';
+      call.disabled = !calendar.can_start || !list.some(t => t.eligible) || list.some(t => ['called','serving'].includes(t.status)); rows.replaceChildren(); absent.replaceChildren();
       if (!list.length) rows.append(node('p','Очередь пуста','muted'));
       for (const t of list) {
         const r = node('div',undefined,'list-row'), desc = node('div'), actions = node('div',undefined,'row');
-        const details = [t.source === 'appointment' ? 'По записи' : 'Без записи', t.scheduled_at ? `Запись ${clock(t.scheduled_at)}` : '', `Прибыл ${clock(t.checked_in_at)}`, t.status === 'waiting' && !t.eligible ? 'Время ещё не наступило' : ''].filter(Boolean).join(' · ');
+        const details = [t.source === 'appointment' ? 'По записи' : 'Без записи', t.scheduled_at ? `Запись ${clock(t.scheduled_at)}` : '', `Прибыл ${clock(t.checked_in_at)}`, t.status === 'waiting' && !t.eligible ? (calendar.can_start?'Время ещё не наступило':'Кабинет закрыт') : ''].filter(Boolean).join(' · ');
         desc.append(node('strong',`${t.code} · ${labels[t.status]}`),node('div',details,'muted'));
         if(t.route)desc.append(node('p',t.route.label+' · '+t.route.active_label+' · '+(t.route.completed_count+1)+'/'+t.route.total_steps,'muted'));
         const choices = t.status === 'called' ? [['Начать','start'],['Повторить','repeat'],['Вернуть в очередь','requeue'],['Не явился','no_show']] : t.status === 'serving' ? (t.route?[]:[['Завершить','finish']]) : [['Отменить','cancel']];
@@ -153,7 +156,7 @@ async function staff() {
           r.append(node('strong',t.code),button('Вернуть в очередь',() => mutate(`/api/staff/${room}/tickets/${t.id}/action`,{action:'requeue',expected_version:t.version}),true)); absent.append(r);
         }
       }
-    } catch (e) { if (s !== seq) return; connected = false; sync.textContent = 'Нет связи: данные скрыты, действия недоступны.'; sync.className = 'stale'; rows.replaceChildren(); absent.replaceChildren(); call.disabled = true; }
+    } catch (e) { if (s !== seq) return; connected = false; sync.textContent = 'Нет связи: данные скрыты, действия недоступны.'; sync.className = 'stale'; scheduleInfo.textContent='Расписание недоступно';scheduleInfo.className='stale';rows.replaceChildren(); absent.replaceChildren(); call.disabled = true; }
   }
   function routeDialog(titleText){
     routePanel.replaceChildren(node('h2',titleText),button('Закрыть',()=>{routePanel.hidden=true;routePanel.replaceChildren();},true));
@@ -183,16 +186,18 @@ async function staff() {
       if(data.final){
         content.append(button('Завершить маршрут',async()=>{if(select.value===room&&confirm('Все назначенные этапы выполнены?')&&await mutate(url+'/action',{action:'finish',expected_version:data.version}))routePanel.hidden=true;}));return;
       }
-      if(!data.choices.length){content.append(node('p','Нет разрешённого кабинета в ваших правах. Обратитесь к регистратору.'));return;}
+      if(!data.choices.length){content.append(node('p','Нет доступного по правам и известному расписанию кабинета. Обратитесь к регистратору.'));return;}
       const choice=node('select');choice.setAttribute('aria-label','Следующий кабинет');
       for(const [i,c] of data.choices.entries()){
-        const o=node('option',(c.recommended?'Рекомендация · ':'')+c.step_label+' → '+c.room_id+' · '+(c.eta_seconds===null?'Нагрузка '+c.workload:'Оценка '+minutes(c.eta_seconds)));
+        const availability=c.availability.can_start?'':(' · откроется '+new Date(c.availability.next_open_at).toLocaleString('ru-RU'));
+        const projected=c.projected_route_seconds===null?'':' · остаток маршрута '+minutes(c.projected_route_seconds);
+        const o=node('option',(c.recommended?'Рекомендация · ':'')+c.step_label+' → '+c.room_id+' · '+(c.eta_seconds===null?'Нагрузка '+c.workload:'Оценка '+minutes(c.eta_seconds))+availability+projected);
         o.value=String(i);choice.append(o);
       }
-      content.append(node('p','Подсказка по очереди, не медицинский приоритет. Не учитывает будущие записи и перерывы.','muted'),choice,
+      content.append(node('p','Подсказка по текущей нагрузке и заданному расписанию, не медицинский приоритет. Не учитывает будущие записи и неожиданные изменения.','muted'),choice,
         button('Завершить и направить',async()=>{
           const c=data.choices[Number(choice.value)];
-          if(!c||select.value!==room||!confirm('Текущий этап действительно выполнен?'))return;
+          if(!c||select.value!==room||!confirm(c.availability.can_start?'Текущий этап действительно выполнен?':'Текущий этап выполнен, а пациент может ожидать открытия указанного кабинета?'))return;
           if(await mutate(url+'/route/advance',{step_id:c.step_id,target_room:c.room_id,expected_version:data.version}))routePanel.hidden=true;
         }));
     }catch(e){content.append(node('p',e.message,'error'));}
@@ -252,6 +257,37 @@ async function staff() {
       const d=await api('/api/routes/templates',{id:templateId.value,label:label.value,expected_version:Number(ver.value),plan:JSON.parse(plan.value)});
       ver.value=String(d.version);message(messageBox,'Шаблон сохранён, версия '+d.version);
     }catch(e){message(messageBox,e.message,true);}finally{save.disabled=false;}});
+  }
+  if(['demo','admin'].includes(identity.role)){
+    const editor=node('details',undefined,'panel');editor.append(node('summary','Расписание кабинетов'));
+    const form=node('form',undefined,'route-editor'),room=roomSelect(rooms),version=node('input'),calendar=node('textarea'),load=button('Загрузить расписание',loadCalendar,true),example=button('Заполнить тестовым примером',fillExample,true),save=node('button','Сохранить расписание'),status=notice();
+    room.setAttribute('aria-label','Кабинет расписания');version.type='number';version.min='0';version.step='1';version.readOnly=true;version.setAttribute('aria-label','Версия расписания');
+    calendar.rows=10;calendar.required=true;calendar.setAttribute('aria-label','JSON расписания');calendar.placeholder='Загрузите расписание или заполните пример';
+    save.type='submit';save.disabled=true;example.disabled=true;
+    let loaded=null,loading=0;
+    async function loadCalendar(){
+      const selected=room.value,seq=++loading;loaded=null;save.disabled=true;example.disabled=true;calendar.value='';
+      try{
+        const data=await api('/api/staff/'+selected+'/schedule');
+        if(seq!==loading||room.value!==selected)return;
+        version.value=String(data.version);calendar.value=data.calendar?JSON.stringify(data.calendar,null,2):'';
+        loaded=selected;save.disabled=false;example.disabled=false;
+        message(status,data.calendar?'Расписание загружено':'Расписание не задано. Заполните пример и проверьте интервалы.');
+      }catch(e){if(seq===loading)message(status,e.message,true);}
+    }
+    function fillExample(){
+      if(loaded!==room.value)return;
+      const t=Date.now(),iso=ms=>new Date(ms).toISOString();
+      calendar.value=JSON.stringify({valid_from:iso(t-600000),valid_until:iso(t+28800000),windows:[{start:iso(t-600000),end:iso(t+14400000)},{start:iso(t+16200000),end:iso(t+28800000)}]},null,2);
+      message(status,'Тестовый пример: два рабочих интервала, между ними перерыв. Проверьте перед сохранением.');
+    }
+    room.addEventListener('change',()=>{++loading;loaded=null;version.value='';calendar.value='';save.disabled=true;example.disabled=true;message(status,'Загрузите выбранный кабинет.');});
+    form.append(node('p','Интервалы с часовым поясом, перерывы — промежутки между ними. Пустой список закрывает кабинет на весь период.'),room,load,version,calendar,example,save);
+    form.addEventListener('submit',async e=>{e.preventDefault();const selected=room.value;if(loaded!==selected||!confirm('Применить расписание кабинета '+selected+'?'))return;save.disabled=true;room.disabled=true;try{
+      const data=await api('/api/staff/'+selected+'/schedule',{expected_version:Number(version.value),calendar:JSON.parse(calendar.value)});
+      version.value=String(data.version);calendar.value=JSON.stringify(data.calendar,null,2);message(status,'Расписание сохранено, версия '+data.version);await refresh();
+    }catch(error){message(status,error.message,true);}finally{save.disabled=false;room.disabled=false;}});
+    editor.append(form,status);app.append(editor);
   }
   const config = node('details',undefined,'panel');
   config.append(node('summary','Управление кабинетами (демо)'));

@@ -140,6 +140,9 @@ def test_room_roles_and_audit(secure):
     assert [r['id'] for r in c.get('/api/rooms').json()]==['101']
     assert [r['room_id'] for r in c.get('/api/board').json()]==['101']
     assert c.get('/api/staff/102').status_code==403
+    assert c.get('/api/staff/101/schedule').status_code==200
+    assert c.get('/api/staff/102/schedule').status_code==403
+    assert post(c,'/api/staff/101/schedule',{}).status_code==403
     assert c.get('/api/staff/102/no-shows').status_code==403
     assert c.get('/api/admin/users').status_code==403
     assert c.get('/api/integration/status').status_code==403
