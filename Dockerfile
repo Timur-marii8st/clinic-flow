@@ -7,6 +7,7 @@ COPY app ./app
 COPY alembic.ini .
 COPY migrations ./migrations
 COPY scripts ./scripts
+COPY examples ./examples
 RUN python -m scripts.build_audio
 USER clinic
 ENV CLINIC_DB_PATH=/app/data/clinic.sqlite3 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

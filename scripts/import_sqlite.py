@@ -40,8 +40,8 @@ def import_demo(source, target_url):
             counts = {}
             with engine.begin() as dst:
                 dst.execute(text('SELECT pg_advisory_xact_lock(hashtext(current_schema()), 31303)'))
-                if dst.execute(text('SELECT version_num FROM alembic_version')).scalar_one_or_none() != '0005_pilot':
-                    raise ValueError('Target schema must be at 0005_pilot')
+                if dst.execute(text('SELECT version_num FROM alembic_version')).scalar_one_or_none() != '0006_schedules':
+                    raise ValueError('Target schema must be at 0006_schedules')
                 # Never merge into or truncate a populated target.
                 for table in TABLES:
                     if dst.execute(text(f'SELECT COUNT(*) FROM {table}')).scalar_one():

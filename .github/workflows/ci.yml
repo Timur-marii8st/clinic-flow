@@ -39,6 +39,7 @@ jobs:
           CF_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
       - run: python -m scripts.load_smoke --postgres --screens 50 --staff 20 --kiosks 5 --seconds 8
       - run: python -m scripts.simulate_flow --patients 100 --seed 42
+      - run: python -m scripts.simulate_shift --seeds 42 43 44 45 46
   browser:
     runs-on: ubuntu-latest
     steps:

@@ -6,6 +6,7 @@ from app.domain.queue_policy import QueueError, now
 from .plan import Plan
 from .state import active_run,get_run,state_of,summary
 from .eta import rank_choices
+from app.scheduling.calendar import require_known_opening
 
 
 class Routing:
@@ -66,7 +67,7 @@ class Routing:
             plan,completed=state_of(run)
             done=completed+[run['active_step']]
             return {'route':summary(run),'version':row['updated_at'],
-                    'final':len(done)==len(plan.steps),'choices':rank_choices(con,plan.ready(done),allowed)
+                    'final':len(done)==len(plan.steps),'choices':rank_choices(con,plan.ready(done),allowed,plan,done)
                     if row['status']=='serving' else []}
 
     def advance(self,room,ticket_id,step_id,target_room,expected_version,key=None):
@@ -83,6 +84,7 @@ class Routing:
             if not step:raise QueueError('Следующий этап или кабинет не разрешён',409)
             self.queue._room(con,target_room)
             ts=now()
+            require_known_opening(con,target_room,ts)
             # An actually completed procedure is a done leg, not a transfer-only leg.
             self.queue._end_leg(con,ticket_id,ts,'done')
             self.queue._new_leg(con,ticket_id,target_room,ts)

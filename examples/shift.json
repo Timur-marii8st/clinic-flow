@@ -1,0 +1,97 @@
+{
+  "plan": {
+    "steps": [
+      {
+        "id": "start",
+        "label": "Входной этап",
+        "rooms": [
+          "101"
+        ]
+      },
+      {
+        "id": "a",
+        "label": "Процедура A",
+        "rooms": [
+          "102",
+          "103"
+        ],
+        "requires": [
+          "start"
+        ]
+      },
+      {
+        "id": "b",
+        "label": "Процедура B",
+        "rooms": [
+          "103"
+        ],
+        "requires": [
+          "start"
+        ]
+      },
+      {
+        "id": "end",
+        "label": "Итог",
+        "rooms": [
+          "101"
+        ],
+        "requires": [
+          "a",
+          "b"
+        ]
+      }
+    ]
+  },
+  "horizon_seconds": 28800,
+  "intake_seconds": 21600,
+  "appointments": 36,
+  "walk_ins": 12,
+  "no_show_probability": 0.12,
+  "late_probability": 0.25,
+  "early_seconds": 600,
+  "late_seconds": 900,
+  "rooms": [
+    {
+      "id": "101",
+      "service_seconds": 210,
+      "shifts": [
+        {
+          "start": 0,
+          "end": 14400
+        },
+        {
+          "start": 16200,
+          "end": 28800
+        }
+      ]
+    },
+    {
+      "id": "102",
+      "service_seconds": 240,
+      "shifts": [
+        {
+          "start": 0,
+          "end": 12600
+        },
+        {
+          "start": 14400,
+          "end": 27000
+        }
+      ]
+    },
+    {
+      "id": "103",
+      "service_seconds": 300,
+      "shifts": [
+        {
+          "start": 0,
+          "end": 16200
+        },
+        {
+          "start": 18000,
+          "end": 28800
+        }
+      ]
+    }
+  ]
+}

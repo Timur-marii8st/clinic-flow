@@ -10,6 +10,7 @@ import hashlib
 from app.auth.store import actor_id, audit
 from app.integrations.outbox import enqueue
 from app.routing.state import summary,guard_transfer,finish_or_cancel
+from app.scheduling.calendar import room_status,require_open
 
 from app.domain.queue_policy import (
     ACTIVE, DEMO_BOOKINGS, ROOMS, TRANSITIONS, QueueError,
@@ -179,12 +180,13 @@ class QueueService:
         with self.connection() as con:
             self._room(con, room)
             ts = now()
+            available=room_status(con,room)['can_start']
             rows = con.execute("SELECT * FROM tickets WHERE room_id=? AND status IN ('waiting','called','serving')", (room,)).fetchall()
             routes={r['ticket_id']:summary(r) for r in con.execute("""SELECT r.*,t.label,t.plan FROM visit_routes r
                 JOIN route_templates t ON t.id=r.template_id AND t.version=r.template_version
                 JOIN tickets q ON q.id=r.ticket_id WHERE q.room_id=? AND r.state='active'""",(room,))}
             return [{**self._public(r), 'source': r['source'], 'checked_in_at': r['checked_in_at'],
-                     'scheduled_at': r['scheduled_at'], 'version': r['updated_at'], 'eligible': eligible(r, ts),
+                     'scheduled_at': r['scheduled_at'], 'version': r['updated_at'], 'eligible': available and eligible(r, ts),
                      'route':routes.get(r['id'])}
                     for r in sorted(rows, key=lambda r: sort_key(r, ts))]
 
@@ -194,6 +196,7 @@ class QueueService:
             if con.execute("SELECT 1 FROM tickets WHERE room_id=? AND status IN ('called','serving')", (room,)).fetchone():
                 raise QueueError('Сначала завершите текущий вызов')
             ts = now()
+            require_open(con,room,ts)
             rows = con.execute("SELECT * FROM tickets WHERE room_id=? AND status='waiting'", (room,)).fetchall()
             row = min((r for r in rows if eligible(r, ts)), key=lambda r: sort_key(r, ts), default=None)
             if not row:
